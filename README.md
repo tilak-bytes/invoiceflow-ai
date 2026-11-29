@@ -33,10 +33,20 @@ Companies receive vendor invoices as PDFs and must verify them against internal 
 
 ## Processing Pipeline
 
-```text
-PDF Upload ──▶ pdfjs-dist Text Extraction ──▶ Gemini Structured JSON
-                                                      │
-MongoDB ◀── Final Decision ◀── Deterministic Rules ◀── PO & Vendor Lookup
+```mermaid
+flowchart LR
+    A["1. Upload PDF"] --> B["2. Extract Text (pdfjs-dist)"]
+    B -->|Unreadable / Scanned| R1["NEEDS REVIEW"]
+    B -->|Readable Text| C["3. Gemini AI JSON Extraction"]
+    C -->|API Error| R1
+    C -->|Structured Data| D["4. PO & Vendor Lookup (MongoDB)"]
+    D --> E{"5. Deterministic Validation"}
+    E -->|Duplicate or Unapproved Vendor| R2["REJECTED"]
+    E -->|Missing Fields / No PO / Amount Mismatch| R1
+    E -->|All Checks Pass| R3["APPROVED"]
+    R1 --> F["Save Full Report to MongoDB"]
+    R2 --> F
+    R3 --> F
 ```
 
 ### Decision Rules
