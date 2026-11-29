@@ -34,6 +34,16 @@ app.use(
 );
 app.use(express.json());
 
+// Ensure MongoDB is connected before handling API requests (important for serverless)
+app.use(async (req, res, next) => {
+  try {
+    await connectDB();
+    next();
+  } catch (err) {
+    res.status(500).json({ error: "Database connection failed.", details: err.message });
+  }
+});
+
 app.get("/api/health", (req, res) => {
   const key = (process.env.GEMINI_API_KEY || "").trim();
   const geminiConfigured = Boolean(key && key !== "your_gemini_api_key_here");
@@ -53,13 +63,17 @@ app.use((err, req, res, next) => {
   });
 });
 
-connectDB()
-  .then(() => {
-    app.listen(PORT, "0.0.0.0", () => {
-      console.log(`InvoiceFlow AI backend listening on port ${PORT}`);
+if (!process.env.VERCEL) {
+  connectDB()
+    .then(() => {
+      app.listen(PORT, "0.0.0.0", () => {
+        console.log(`InvoiceFlow AI backend listening on port ${PORT}`);
+      });
+    })
+    .catch((err) => {
+      console.error("Failed to start server:", err.message);
+      process.exit(1);
     });
-  })
-  .catch((err) => {
-    console.error("Failed to start server:", err.message);
-    process.exit(1);
-  });
+}
+
+export default app;

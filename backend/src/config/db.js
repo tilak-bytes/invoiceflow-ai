@@ -6,6 +6,9 @@ import mongoose from "mongoose";
  * Falls back to public DNS servers if local DNS refuses SRV lookups (common on Windows).
  */
 export async function connectDB() {
+  if (mongoose.connection.readyState === 1) {
+    return mongoose.connection;
+  }
   const uri = process.env.MONGODB_URI || "mongodb://127.0.0.1:27017/invoiceflow_ai";
   try {
     const conn = await mongoose.connect(uri, {
