@@ -1,0 +1,24 @@
+{
+  "name": "invoiceflow-ai-backend",
+  "version": "1.0.0",
+  "description": "InvoiceFlow AI backend for automated invoice extraction, PO matching, and deterministic validation",
+  "main": "src/server.js",
+  "type": "module",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "node --watch src/server.js",
+    "seed": "node src/seed/seedData.js",
+    "test:workflows": "node src/tests/verifyWorkflows.js"
+  },
+  "dependencies": {
+    "@google/genai": "^1.0.0",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "mongoose": "^8.9.5",
+    "multer": "^1.4.5-lts.1",
+    "pdf-parse": "^1.1.1",
+    "pdfjs-dist": "^6.5.438",
+    "pdfkit": "^0.15.0"
+  }
+}
