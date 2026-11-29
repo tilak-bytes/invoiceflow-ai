@@ -1,150 +1,146 @@
 # InvoiceFlow AI
 
-**InvoiceFlow AI** is a full-stack MERN + Gemini AI web application that automates invoice verification against Purchase Orders (POs). Users can upload invoice PDFs, inspect AI-extracted structured fields, review PO matching and deterministic validation checks, and receive an explainable final decision (`APPROVED`, `REJECTED`, or `NEEDS REVIEW`).
+> Automated AI-powered invoice extraction, Purchase Order matching, and deterministic financial verification built on the MERN stack + Google Gemini AI.
+
+[![Live App](https://img.shields.io/badge/Live_Demo-Vercel-4F46E5?style=for-the-badge&logo=vercel&logoColor=white)](https://invoiceflow-ai-frontend.vercel.app/)
+[![Backend API](https://img.shields.io/badge/API_Health-Vercel-10B981?style=for-the-badge&logo=vercel&logoColor=white)](https://invoiceflow-ai-api.vercel.app/api/health)
+[![MongoDB Atlas](https://img.shields.io/badge/Database-MongoDB_Atlas-47A248?style=for-the-badge&logo=mongodb&logoColor=white)](https://www.mongodb.com/atlas)
+[![Gemini AI](https://img.shields.io/badge/AI-Gemini_3.5_Flash_Lite-4285F4?style=for-the-badge&logo=google&logoColor=white)](https://ai.google.dev/)
+
+---
+
+## Live Deployment
+
+| Component | URL |
+| :--- | :--- |
+| **Live Web App (Frontend)** | https://invoiceflow-ai-frontend.vercel.app/ |
+| **Backend REST API** | https://invoiceflow-ai-api.vercel.app/ |
+| **API Health Check** | https://invoiceflow-ai-api.vercel.app/api/health |
+
+---
+
+## What It Does
+
+Companies receive vendor invoices as PDFs and must verify them against internal Purchase Orders (POs) before payment. **InvoiceFlow AI** automates this end-to-end:
+
+1. **Upload Invoice PDF** — Drag-and-drop or browse PDF invoices (validated for type and size, parsed in-memory without local disk storage).
+2. **Extract Structured Data with Gemini AI** — Extracts `invoiceNumber`, `vendorName`, `invoiceDate`, `poNumber`, `subtotal`, `taxAmount`, `totalAmount`, `lineItems`, and `missingFields` using `@google/genai` structured JSON output. *(Includes a clearly labelled `DEV_FALLBACK` parser when `GEMINI_API_KEY` is omitted locally.)*
+3. **Match Against Purchase Orders** — Looks up the extracted PO in MongoDB and cross-checks vendor name, line item descriptions, quantities, unit prices, and total amount.
+4. **Deterministic Validation Engine** — Runs backend business rules (never letting the LLM approve payments on its own) and checks for duplicates, unapproved vendors, missing fields, and amount tolerance (`2%` or `$5`).
+5. **Explainable Decision & Audit Trail** — Generates **`APPROVED`**, **`REJECTED`**, or **`NEEDS REVIEW`** with a clear human-readable explanation and saves the complete report in MongoDB.
+
+---
+
+## Processing Pipeline
+
+```text
+PDF Upload ──▶ pdfjs-dist Text Extraction ──▶ Gemini Structured JSON
+                                                      │
+MongoDB ◀── Final Decision ◀── Deterministic Rules ◀── PO & Vendor Lookup
+```
+
+### Decision Rules
+
+| Decision | Trigger Conditions |
+| :--- | :--- |
+| **APPROVED** | All required fields present, vendor is `APPROVED`, matching PO found, line items & total within tolerance, and not a duplicate. |
+| **REJECTED** | Confirmed duplicate invoice (same vendor + invoice number) **or** vendor is explicitly marked `UNAPPROVED`. |
+| **NEEDS REVIEW** | Unreadable/scanned PDF, missing required fields, unknown vendor, missing PO, line item mismatch, amount mismatch beyond tolerance, or AI extraction error. |
+
+---
+
+## Application Pages
+
+1. **Dashboard (`/`)** — Live MongoDB KPIs (Total Processed, Approved, Rejected, Needs Review) and recent processing history.
+2. **Upload Invoice (`/upload`)** — Drag-and-drop PDF uploader, file validation, live pipeline state, plus a **Reference POs / Add PO** modal to inspect or register new Vendors & POs in MongoDB.
+3. **Processing Results (`/results/:id`)** — Prominent decision banner, 5-stage pipeline timeline, extracted invoice fields, matched PO comparison, and per-check validation badges (`Passed` / `Failed` / `Warning`).
+4. **Invoice History (`/history`)** — Full MongoDB history with search (Invoice #, Vendor, PO #) and status filters.
 
 ---
 
 ## Tech Stack
 
-- **Frontend:** React.js (Vite), Tailwind CSS, React Router, Axios, Lucide React
-- **Backend:** Node.js, Express.js, Multer, `pdf-parse`
-- **Database:** MongoDB + Mongoose
-- **AI Extraction:** Google Gemini API via the official `@google/genai` Node.js SDK (with a clearly labelled deterministic development fallback when `GEMINI_API_KEY` is not set)
+- **Frontend:** React 18, Vite, Tailwind CSS, React Router, Axios, Lucide React
+- **Backend:** Node.js, Express.js, Multer (`memoryStorage`), `pdfjs-dist`
+- **Database:** MongoDB Atlas + Mongoose
+- **AI:** Google Gemini API (`@google/genai`, `gemini-3.5-flash-lite`)
+- **Hosting:** Vercel (Frontend + Serverless Express Backend) & MongoDB Atlas
+
+---
+
+## Sample Test Invoices (Normal & Edge Cases)
+
+Ready-to-test PDFs are included in [`backend/sample-invoices/`](./backend/sample-invoices):
+
+| Sample PDF | Scenario Tested | Expected Decision |
+| :--- | :--- | :--- |
+| `01-normal-approved-apex.pdf` | Matches `PO-2026-101` (`Apex Office Supplies`, `$1,540.00`) | **APPROVED** |
+| `02-edge-amount-mismatch-novatech.pdf` | Amount (`$3,888.00`) exceeds `PO-2026-102` (`$3,456.00`) tolerance | **NEEDS REVIEW** |
+| `03-edge-missing-info-summit.pdf` | Missing `PO Number` and `Total Amount` | **NEEDS REVIEW** |
+| `04-unapproved-vendor-shadowprint.pdf` | Vendor `ShadowPrint Logistics` is `UNAPPROVED` | **REJECTED** |
+| `05-edge-duplicate-apex.pdf` | Same vendor + invoice `#` as `01` submitted again | **REJECTED** |
+| `06-unreadable-scanned-empty.pdf` | Blank / scanned PDF with no extractable text | **NEEDS REVIEW** |
 
 ---
 
 ## Project Structure
 
 ```text
-Zamp AI Project/
 ├── backend/
-│   ├── sample-invoices/          # Generated realistic sample PDFs (normal + edge cases)
+│   ├── api/index.js              # Vercel serverless entry point
+│   ├── sample-invoices/          # 6 generated sample PDFs for testing
 │   ├── src/
-│   │   ├── config/db.js          # MongoDB connection
+│   │   ├── config/db.js          # MongoDB connection (with SRV DNS fallback)
 │   │   ├── controllers/          # Express route handlers
-│   │   ├── models/               # Mongoose schemas (Vendor, PurchaseOrder, Invoice)
-│   │   ├── routes/               # Express API routes
-│   │   ├── seed/seedData.js      # Seeds vendors, POs, and sample invoice PDFs
-│   │   ├── services/             # PDF extraction, Gemini AI, deterministic validation
-│   │   ├── tests/                # End-to-end backend workflow verification script
-│   │   └── server.js             # Express entry point
+│   │   ├── models/               # Vendor, PurchaseOrder, Invoice schemas
+│   │   ├── routes/               # /api/invoices routes
+│   │   ├── seed/seedData.js      # Seeds vendors, POs, and sample PDFs
+│   │   ├── services/             # pdfService, geminiService, validationService
+│   │   ├── tests/                # Backend workflow verification script
+│   │   └── server.js             # Express app + CORS configuration
 │   ├── .env.example
-│   └── package.json
+│   └── vercel.json
 ├── frontend/
 │   ├── src/
-│   │   ├── api/invoiceApi.js     # Axios API client
+│   │   ├── api/invoiceApi.js     # Axios client (uses VITE_API_URL)
 │   │   ├── components/           # Layout & status badges
-│   │   ├── pages/                # Dashboard, Upload Invoice, Processing Results, History
-│   │   ├── App.jsx
-│   │   └── main.jsx
-│   ├── index.html
-│   └── package.json
+│   │   └── pages/                # Dashboard, Upload, Processing Results, History
+│   ├── .env.example
+│   └── vercel.json               # SPA routing rewrites
 └── README.md
 ```
 
 ---
 
-## Prerequisites
-
-- **Node.js** (v18+ recommended)
-- **MongoDB** running locally (default `mongodb://127.0.0.1:27017/invoiceflow_ai`) or a MongoDB Atlas URI
-- **Google Gemini API Key** (from [Google AI Studio](https://aistudio.google.com/))
-
----
-
-## Setup & Installation
+## Running Locally
 
 ### 1. Backend Setup
-
 ```bash
 cd backend
 npm install
+cp .env.example .env
 ```
-
-Create a `.env` file in `backend/` (you can copy `backend/.env.example`):
-
-```env
-PORT=5000
-MONGODB_URI=mongodb://127.0.0.1:27017/invoiceflow_ai
-GEMINI_API_KEY=your_gemini_api_key_here
-GEMINI_MODEL=gemini-3.5-flash-lite
-AMOUNT_TOLERANCE_PERCENT=2
-AMOUNT_TOLERANCE_ABS=5
-MAX_UPLOAD_SIZE_MB=10
-```
-
-> **Note on Gemini API Key:** If `GEMINI_API_KEY` is left empty or set to the placeholder, the backend automatically uses a clearly labelled `DEV_FALLBACK` parser for local testing and never pretends fallback output came from Gemini AI.
-
-### 2. Seed Sample Data & Sample Invoice PDFs
-
-Ensure MongoDB is running, then run:
-
+Edit `backend/.env` with your `MONGODB_URI` and `GEMINI_API_KEY`, then seed sample data:
 ```bash
-cd backend
-npm run seed
+npm run seed          # Seeds 4 vendors, 5 POs, and 6 sample PDFs
+# or use safe upsert mode for an existing Atlas DB:
+node src/seed/seedData.js --safe
 ```
-
-This inserts:
-- **3 Approved Vendors:** `Apex Office Supplies`, `NovaTech Hardware`, `Summit Cloud Services`
-- **1 Unapproved Vendor:** `ShadowPrint Logistics`
-- **5 Purchase Orders:** `PO-2026-101` through `PO-2026-105`
-- **6 Sample Invoice PDFs** in `backend/sample-invoices/` for testing normal and edge-case flows.
-
-To reset previously processed invoices as well:
-
+Start the backend:
 ```bash
-node src/seed/seedData.js --reset-invoices
+npm run dev
 ```
 
-### 3. Frontend Setup
-
+### 2. Frontend Setup
 ```bash
 cd frontend
 npm install
-```
-
----
-
-## Running the Application
-
-Start the backend server (from `backend/`):
-
-```bash
 npm run dev
 ```
+Open `http://localhost:5173` in your browser.
 
-Start the frontend dev server (from `frontend/`):
-
-```bash
-npm run dev
-```
-
-Open `http://localhost:5173` in your browser. Vite proxies `/api/*` requests to `http://localhost:5000`.
-
----
-
-## Testing the Core Workflow & Edge Cases
-
-You can run the automated backend workflow verification script:
-
+### 3. Run Automated Backend Workflow Tests
 ```bash
 cd backend
 npm run test:workflows
 ```
-
-Or test manually in the UI using the PDFs generated in `backend/sample-invoices/`:
-
-1. `01-normal-approved-apex.pdf` — Normal matching invoice (`PO-2026-101`, `$1,540.00`) → **APPROVED**
-2. `02-edge-amount-mismatch-novatech.pdf` — Amount differs from `PO-2026-102` beyond tolerance → **NEEDS REVIEW**
-3. `03-edge-missing-info-summit.pdf` — Missing PO number & total amount → **NEEDS REVIEW**
-4. `04-unapproved-vendor-shadowprint.pdf` — Unapproved vendor (`ShadowPrint Logistics`) → **REJECTED**
-5. `05-edge-duplicate-apex.pdf` — Same vendor + invoice number as `01` submitted again → **REJECTED** (Duplicate warning)
-6. `06-unreadable-scanned-empty.pdf` — Blank/unreadable PDF → **NEEDS REVIEW**
-
----
-
-## Decision Rules
-
-- **REJECTED:** Confirmed duplicate invoice (same vendor + invoice number) OR vendor is explicitly `UNAPPROVED`.
-- **NEEDS REVIEW:** Unreadable/scanned PDF, Gemini extraction failure, missing required fields (`invoiceNumber`, `vendorName`, `poNumber`, `totalAmount`), unknown vendor, missing PO, line item mismatch, or amount mismatch beyond configured tolerance.
-- **APPROVED:** All required fields present, vendor is `APPROVED`, matching PO exists, line items & financial amounts pass within tolerance, and no duplicate exists.
